@@ -34,12 +34,14 @@ Useful variants:
 - `python scripts/setup_team.py --smoke-only` — pull only the 2 compact starter cubes (`ID 945` + `ID 1385`, ~20.5 MB)
 - `python scripts/setup_team.py --check-only` — inspect paths and print ready-to-paste MCP configs without downloading
 
-**What gets downloaded into `data/` (gitignored):**
-1. `id936_cryo_FIB_1M_LiTFSI_CKedge_EELS_HL.dm4` (`4.16 MB`, `25×18×2048`, `0.05 eV/ch`)
-2. `id945_cryo_1M_LiTFSI_damage_30nm_EELS_HL.dm4` (`6.78 MB`, `24×32×2048`, `0.25 eV/ch`)
-3. `id964_cryo_1M_LiTFSI_add_electrolyte_CKedge_EELS_HL.dm4` (`17.18 MB`, `46×44×2048`, `0.25 eV/ch`)
-4. `id1385_cryo_4M_LiFSI_CKedge_EELS_HL.dm4` (`13.75 MB`, `40×40×2048`, `0.25 eV/ch`)
-5. `id1422_cryo_Bisalt_SEI_CKedge_EELS_HL.dm4` (`11.49 MB`, `29×48×2048`, `0.25 eV/ch`)
+**What gets downloaded into `data/` (gitignored, separated by study role):**
+- **`data/train/` (Training / Prior Tuning — `LiTFSI`):**
+  1. `id936_cryo_FIB_1M_LiTFSI_CKedge_EELS_HL.dm4` (`4.16 MB`, `25×18×2048`, `0.05 eV/ch`)
+  2. `id945_cryo_1M_LiTFSI_damage_30nm_EELS_HL.dm4` (`6.78 MB`, `24×32×2048`, `0.25 eV/ch`) *(also Gap 4 thinning benchmark)*
+  3. `id964_cryo_1M_LiTFSI_add_electrolyte_CKedge_EELS_HL.dm4` (`17.18 MB`, `46×44×2048`, `0.25 eV/ch`)
+- **`data/held_out/` (Held-Out Zero-Shot Test — Unseen Electrolytes, do not tune on these):**
+  4. `id1385_cryo_4M_LiFSI_CKedge_EELS_HL.dm4` (`13.75 MB`, `40×40×2048`, `0.25 eV/ch`)
+  5. `id1422_cryo_Bisalt_SEI_CKedge_EELS_HL.dm4` (`11.49 MB`, `29×48×2048`, `0.25 eV/ch`)
 *(Plus small committable metadata files already in `data/`: `material_catalog.csv` and `cryo_sei_5session_trajectories.csv`.)*
 
 ---
@@ -61,7 +63,7 @@ Why local `stdio`? Each teammate runs an isolated `dtmicroscope` session state a
 **Restart your AI client** after editing config files so `dtmicroscope` and `temview` tools load.
 
 ### First Verification Prompt (Test Inside Claude / Antigravity)
-> *"Use `dtmicroscope` to load `data/id945_cryo_1M_LiTFSI_damage_30nm_EELS_HL.dm4`, report its calibrated `gain_adu_per_e`, and acquire pixel `(16, 12)` over `energy_window=[275, 315]` at `dwell_fraction=0.1`. Then call `temview.footprint` for `mode="stem"`, `specimen="mof"`, `kV=200`, `holder="ln2"`, `fov_nm=100`, `plan={"scan": 32, "dwell_us": 20, "current_pA": 1}` and report `dose_over_critical`."*
+> *"Use `dtmicroscope` to load `data/train/id945_cryo_1M_LiTFSI_damage_30nm_EELS_HL.dm4`, report its calibrated `gain_adu_per_e`, and acquire pixel `(16, 12)` over `energy_window=[275, 315]` at `dwell_fraction=0.1`. Then call `temview.footprint` for `mode="stem"`, `specimen="mof"`, `kV=200`, `holder="ln2"`, `fov_nm=100`, `plan={"scan": 32, "dwell_us": 20, "current_pA": 1}` and report `dose_over_critical`."*
 
 ---
 

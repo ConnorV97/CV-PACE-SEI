@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Selectively download Idea 05A cryo-SEI .dm4 cubes from STEM-Bank-26.
+"""Selectively download Idea 05A cryo-SEI .dm4 cubes from STEM-Bank-26 into train/ and held_out/.
 
 Uses direct HTTPS against Hugging Face bucket ``/resolve/`` URLs (bypassing
 ``hf-xet`` which can fail with ``xet-read-token`` middleware errors).
@@ -16,8 +16,10 @@ from pathlib import Path
 
 BUCKET_RESOLVE_BASE = "https://huggingface.co/buckets/ghollyer/STEM-Bank-26/resolve/"
 
-SMOKE_FILES: list[tuple[str, str, int]] = [
+# Tuple format: (split_subdir, local_filename, remote_bucket_path, approx_bytes)
+SMOKE_FILES: list[tuple[str, str, str, int]] = [
     (
+        "train",
         "id945_cryo_1M_LiTFSI_damage_30nm_EELS_HL.dm4",
         "data/22_11_04 10_27 sample cryo LITFSI 3hours revisiting/"
         "1M LITFSI vitirifcaiton/damage study/focus new area 0.02 6c 2cn 20K mag_30nm/"
@@ -25,6 +27,7 @@ SMOKE_FILES: list[tuple[str, str, int]] = [
         6_780_000,
     ),
     (
+        "held_out",
         "id1385_cryo_4M_LiFSI_CKedge_EELS_HL.dm4",
         "data/24_02_27_4MLiFSI_old_newshuttle/9C/"
         "CKedge_9C_40um_20nmstepsize_10ms/EELS Spectrum Image (high-loss).dm4",
@@ -32,20 +35,23 @@ SMOKE_FILES: list[tuple[str, str, int]] = [
     ),
 ]
 
-EXTRA_SESSION_FILES: list[tuple[str, str, int]] = [
+EXTRA_SESSION_FILES: list[tuple[str, str, str, int]] = [
     (
+        "train",
         "id936_cryo_FIB_1M_LiTFSI_CKedge_EELS_HL.dm4",
         "data/22_10_27 CRYO fib LItfsi 3HOURS/Region 3/"
         "C K edge 2cm 4C 0.02pixel time GIF/EELS Spectrum Image (high-loss).dm4",
         4_160_000,
     ),
     (
+        "train",
         "id964_cryo_1M_LiTFSI_add_electrolyte_CKedge_EELS_HL.dm4",
         "data/22_11_16 Jun cryo TEM 1M LITFSI addition of electrolyte/thin/"
         "electrolyte C K edge_3 0.02 20ms 025eV/EELS Spectrum Image (high-loss).dm4",
         17_180_000,
     ),
     (
+        "held_out",
         "id1422_cryo_Bisalt_SEI_CKedge_EELS_HL.dm4",
         "data/24_03_24_Bisalt_SEI_OWBS1_top_SEI EELS/Bottom/"
         "9C_10nm_Cl22_CKedge_20ms/SI data (29)/EELS Spectrum Image (high-loss).dm4",
@@ -76,18 +82,18 @@ def download_file(url: str, dest: Path, timeout: int = 120) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Download Idea 05A cryo-SEI .dm4 cubes from STEM-Bank-26."
+        description="Download Idea 05A cryo-SEI .dm4 cubes from STEM-Bank-26 into train/ and held_out/."
     )
     parser.add_argument(
         "--out-dir",
         type=Path,
         default=Path(__file__).resolve().parents[1] / "data",
-        help="Destination directory for downloaded .dm4 files (default: ./data).",
+        help="Base destination directory (files saved under <out-dir>/train and <out-dir>/held_out; default: ./data).",
     )
     parser.add_argument(
         "--all-sessions",
         action="store_true",
-        help="Download all 5 cryo-SEI sessions (IDs 936, 945, 964, 1385, 1422; ~53 MB total) instead of just the 2 smoke cubes.",
+        help="Download all 5 cryo-SEI sessions (IDs 936, 945, 964 -> train/; IDs 1385, 1422 -> held_out/; ~53 MB total).",
     )
     parser.add_argument(
         "--force",
@@ -106,17 +112,17 @@ def main() -> int:
     out_dir.mkdir(parents=True, exist_ok=True)
 
     targets = list(SMOKE_FILES) + (EXTRA_SESSION_FILES if args.all_sessions else [])
-    for local_name, remote_path, approx_bytes in targets:
-        dest = out_dir / local_name
+    for split, local_name, remote_path, approx_bytes in targets:
+        dest = out_dir / split / local_name
         if dest.exists() and dest.stat().st_size > 0 and not args.force:
             size_mb = dest.stat().st_size / 1e6
-            print(f"skip {local_name} (already present: {size_mb:.2f} MB at {dest})")
+            print(f"skip [{split}] {local_name} (already present: {size_mb:.2f} MB at {dest})")
             continue
 
         url = _resolve_url(remote_path)
-        print(f"pull {local_name} (~{approx_bytes / 1e6:.2f} MB) ...")
+        print(f"pull [{split}] {local_name} (~{approx_bytes / 1e6:.2f} MB) ...")
         n_bytes = download_file(url, dest, timeout=args.timeout)
-        print(f"ok   {local_name} ({n_bytes / 1e6:.2f} MB) -> {dest}")
+        print(f"ok   [{split}] {local_name} ({n_bytes / 1e6:.2f} MB) -> {dest}")
 
     return 0
 

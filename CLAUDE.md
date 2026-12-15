@@ -26,7 +26,7 @@ If the user asks you to set up the repo, install dependencies, download datasets
    mcp/dtmicroscope-mcp/.venv/bin/python mcp/dtmicroscope-mcp/test_server.py
    mcp/dtmicroscope-mcp/.venv/bin/python src/coupled_twin.py
    ```
-   Confirm `data/` contains all 5 `.dm4` cubes (`id936`, `id945`, `id964`, `id1385`, `id1422`), `data/material_catalog.csv`, and `data/cryo_sei_5session_trajectories.csv`, and report `results/coupled_twin_validation.json` metrics.
+   Confirm `data/train/` contains `id936`, `id945`, `id964` and `data/held_out/` contains `id1385`, `id1422` (alongside `data/material_catalog.csv` and `data/cryo_sei_5session_trajectories.csv`), and report `results/coupled_twin_validation.json` metrics.
 
 ---
 

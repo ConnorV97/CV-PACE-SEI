@@ -484,7 +484,7 @@ def _discover_inputs(args: argparse.Namespace) -> list[CubeDataset]:
             candidates.append(idea_root.parents[1] / "datasets" / "STEM-Bank-26" / "smoke_test_05A")
         for cand in candidates:
             if cand.exists():
-                found = sorted(cand.glob("*.dm4"))
+                found = sorted(cand.rglob("*.dm4"))
                 if found:
                     dm4_paths = found
                     break

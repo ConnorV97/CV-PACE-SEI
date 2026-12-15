@@ -78,7 +78,7 @@ def _resolve_paths() -> dict[str, Path | None]:
     for d in data_candidates:
         if not d or not d.exists():
             continue
-        for fn in d.glob("*.dm4"):
+        for fn in sorted(d.rglob("*.dm4")):
             if "945" in fn.name and "id945" not in dm4_files:
                 dm4_files["id945"] = fn
             elif "1385" in fn.name and "id1385" not in dm4_files:

@@ -93,7 +93,9 @@ async def main() -> None:
         print(f"ok   query_stem_bank_catalog('litfsi') -> {cat['total_matches']} matches")
 
         # Verify gain calibration, dwell_fraction thinning, and full-res edge window on real .dm4 if present
-        id945 = SERVER_DIR.parents[1] / "data" / "id945_cryo_1M_LiTFSI_damage_30nm_EELS_HL.dm4"
+        id945_train = SERVER_DIR.parents[1] / "data" / "train" / "id945_cryo_1M_LiTFSI_damage_30nm_EELS_HL.dm4"
+        id945_flat = SERVER_DIR.parents[1] / "data" / "id945_cryo_1M_LiTFSI_damage_30nm_EELS_HL.dm4"
+        id945 = id945_train if id945_train.exists() else id945_flat
         if id945.exists():
             dm_info = _parse_result(
                 await client.call_tool("load_dataset", {"data_source": str(id945), "dose_budget": 10})

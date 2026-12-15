@@ -7,9 +7,9 @@ __pycache__/
 external/
 mcp/**/.venv/
 mcp/**/__pycache__/
-data/*.dm3
-data/*.dm4
-data/*.h5
-data/*.hdf5
-data/*.npz
+data/**/*.dm3
+data/**/*.dm4
+data/**/*.h5
+data/**/*.hdf5
+data/**/*.npz
 results/
