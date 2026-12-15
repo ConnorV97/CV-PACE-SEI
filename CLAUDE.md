@@ -51,3 +51,7 @@ If the user asks you to set up the repo, install dependencies, download datasets
    - Always calibrate effective detector gain (`ADU/e⁻`) before Poisson/binomial `dwell_fraction` thinning.
    - Always report **both** scan-averaged fluence ($D_{\mathrm{avg}}$) and per-pixel local probe fluence ($D_{\mathrm{local}}$) — spatial sparsity never reduces single-pixel dwell fluence.
    - `TEM-view`'s `mof` specimen is strictly a conservative worst-case organic-SEI bound ($D_c \approx 28.2\text{ e}^-/\text{\AA}^2$ at `200 kV`, `LN2`), not a chemical proxy.
+5. **Enforce Strict Session-Level Train vs. Held-Out Split (No Data Leakage):**
+   - **Training / Prior Tuning (`LiTFSI`):** Tune active-EELS acquisition priors and hyperparameters **only** on `ID 936`, `ID 945`, and `ID 964`.
+   - **Held-Out Analysis / Zero-Shot Test:** Evaluate unseen-electrolyte generalization strictly on `ID 1385` (`4M LiFSI`) and `ID 1422` (`Bisalt SEI`) — never tune policy parameters on these two sessions.
+   - **Gap 4 Equal-Dose (10%) Thinning Tournament:** Run spatial-sparsity vs. low-dwell vs. hybrid comparisons on `ID 945` and the dynamic-damage synthetic core–shell SEI cube (`src/sei_physics.py`).
