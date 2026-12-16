@@ -9,11 +9,19 @@ import os
 import sys
 from pathlib import Path
 
+import numpy as np
 from fastmcp import Client
 from fastmcp.client.transports import StdioTransport
 
 SERVER_DIR = Path(__file__).resolve().parent
 SERVER_SCRIPT = SERVER_DIR / "server.py"
+IDEA_ROOT = SERVER_DIR.parents[1]
+for _p in (str(SERVER_DIR), str(IDEA_ROOT / "scripts")):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+from benchmark_active_eels import load_dm4_cube  # noqa: E402
+import server as dt_server  # noqa: E402
 _WIN_PY = SERVER_DIR / ".venv" / "Scripts" / "python.exe"
 _NIX_PY = SERVER_DIR / ".venv" / "bin" / "python"
 PYTHON_BIN = _WIN_PY if _WIN_PY.exists() else (_NIX_PY if _NIX_PY.exists() else Path(os.environ.get("PYTHON", sys.executable)))
@@ -122,6 +130,64 @@ async def main() -> None:
                 f"ok   ID945 gain={dm_info['gain_adu_per_e']:.3f} ADU/e-, "
                 f"window_ch={full_pt['raw_channels']} (0.25 eV/ch), "
                 f"thin(0.1) ratio={thin_pt['integrated_intensity']/full_pt['integrated_intensity']:.3f}"
+            )
+
+            # Live-MCP vs. offline parity regression & rounding-drift guard
+            ds_off = load_dm4_cube(id945)
+            ny_off, nx_off, nch_off = ds_off.cube.shape
+            parity_info = _parse_result(
+                await client.call_tool("load_dataset", {"data_source": str(id945), "dose_budget": 25.0})
+            )
+            assert (
+                parity_info["grid_width_nx"],
+                parity_info["grid_height_ny"],
+                parity_info["spectral_channels"],
+            ) == (nx_off, ny_off, nch_off), "Dimension/orientation mismatch between MCP and offline cube"
+
+            parity_pts = [
+                (0, 0), (31, 0), (0, 23), (31, 23),
+                (29, 3), (0, 20), (17, 5), (5, 17),
+                (8, 6), (16, 12), (24, 18), (11, 14),
+                (22, 9), (3, 11), (27, 15), (14, 21),
+            ]
+            max_abs_diff = 0.0
+            off_totals = []
+            mcp_totals = []
+            for px, py in parity_pts:
+                res = _parse_result(
+                    await client.call_tool(
+                        "acquire_spectrum",
+                        {"x": px, "y": py, "dwell_fraction": 1.0, "full_resolution": True},
+                    )
+                )
+                mcp_spec = np.asarray(res["spectrum"], dtype=np.float64)
+                off_spec = np.asarray(ds_off.cube[py, px, :], dtype=np.float64)
+                diff = float(np.max(np.abs(mcp_spec - off_spec)))
+                max_abs_diff = max(max_abs_diff, diff)
+                off_totals.append(float(np.sum(off_spec)))
+                mcp_totals.append(float(np.sum(mcp_spec)))
+            assert max_abs_diff < 1e-6, f"Full-res MCP vs offline parity failed: max_abs_diff={max_abs_diff}"
+            assert int(np.argmax(off_totals)) == int(np.argmax(mcp_totals)), (
+                f"Rounding-drift guard failed: offline argmax={np.argmax(off_totals)} vs mcp argmax={np.argmax(mcp_totals)}"
+            )
+
+            thin_mcp = _parse_result(
+                await client.call_tool(
+                    "acquire_spectrum",
+                    {"x": 12, "y": 7, "dwell_fraction": 0.1, "full_resolution": True, "seed": 42},
+                )
+            )
+            thin_off = dt_server._thin_spectrum(
+                np.asarray(ds_off.cube[7, 12, :], dtype=np.float64),
+                dwell_fraction=0.1,
+                gain=float(parity_info["gain_adu_per_e"]),
+                rng=np.random.default_rng(42),
+            )
+            thin_diff = float(np.max(np.abs(np.asarray(thin_mcp["spectrum"], dtype=np.float64) - thin_off)))
+            assert thin_diff < 1e-6, f"Thinned parity failed: max_abs_diff={thin_diff}"
+            print(
+                f"ok   ID945 parity (16 pts {nx_off}x{ny_off}x{nch_off}, full max_diff={max_abs_diff:.2e}, "
+                f"thin max_diff={thin_diff:.2e}, argmax_idx={int(np.argmax(mcp_totals))})"
             )
 
 

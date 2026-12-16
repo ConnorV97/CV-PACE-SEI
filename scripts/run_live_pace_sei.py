@@ -17,9 +17,12 @@ from __future__ import annotations
 import argparse
 import asyncio
 import csv
+from datetime import datetime, timezone
+import hashlib
 import json
 import os
 import shutil
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -41,7 +44,14 @@ for _p in (str(IDEA_ROOT / "src"), str(IDEA_ROOT / "scripts")):
 
 import coupled_twin  # noqa: E402
 import sei_physics  # noqa: E402
-from beam_damage import EDGE_SEGMENTS, edge_integrals, pca_denoise  # noqa: E402
+from beam_damage import (  # noqa: E402
+    EDGE_SEGMENTS,
+    edge_integrals,
+    pca_denoise,
+    reconstruct_spectral_cube,
+    scan_step_metrics,
+    spectral_cube_metrics,
+)
 from benchmark_active_eels import load_dm4_cube  # noqa: E402
 from chemistry_profiles import ChemistryProfile, load_profile  # noqa: E402
 from pace_policy import (  # noqa: E402
@@ -209,9 +219,11 @@ def _score_chemistry_posthoc(
     boundary_mask: np.ndarray,
     nx: int,
     ny: int,
+    pristine_cube: np.ndarray | None = None,
+    pca_rank: int = 8,
     smoothing: float = 1e-3,
 ) -> tuple[dict[str, Any], dict[str, np.ndarray]]:
-    """Reconstruct C/O/F edge maps from acquired spectra only and score vs PCA-denoised truth."""
+    """Reconstruct C/O/F edge maps and full spectral cube from acquired spectra only."""
     pts = np.asarray(res.points, dtype=np.float64)
     pts_norm = np.column_stack([pts[:, 0] / max(nx - 1, 1), pts[:, 1] / max(ny - 1, 1)])
     gx, gy = np.meshgrid(np.arange(nx, dtype=np.float64), np.arange(ny, dtype=np.float64))
@@ -242,13 +254,55 @@ def _score_chemistry_posthoc(
             b_nrmse = float(np.sqrt(np.mean((pr[boundary_mask] - gt[boundary_mask]) ** 2)) / b_range)
             bnd_nrmses.append(b_nrmse)
 
-    return {
+    step_m = scan_step_metrics(pts[:, 0], pts[:, 1])
+    out: dict[str, Any] = {
         "per_edge_r": per_edge_r,
         "per_edge_nrmse": per_edge_nrmse,
         "mean_k_edge_r": round(float(np.mean(list(per_edge_r.values()))), 6),
         "mean_k_edge_nrmse": round(float(np.mean(list(per_edge_nrmse.values()))), 6),
         "boundary_k_edge_nrmse": round(float(np.mean(bnd_nrmses)) if bnd_nrmses else 0.0, 6),
-    }, rec_maps
+        "mean_step_px": round(step_m["mean_step_px"], 4),
+        "total_path_px": round(step_m["total_path_px"], 2),
+    }
+
+    if pristine_cube is not None:
+        rec_raw, rec_pca8 = reconstruct_spectral_cube(
+            pts[:, 0], pts[:, 1], res.spectra_rate, nx, ny, smoothing=smoothing, pca_rank=pca_rank
+        )
+        raw_m = spectral_cube_metrics(pristine_cube, rec_raw)
+        pca8_m = spectral_cube_metrics(pristine_cube, rec_pca8)
+        err_red = 100.0 * (raw_m["cube_rel_l2_pct"] - pca8_m["cube_rel_l2_pct"]) / max(
+            raw_m["cube_rel_l2_pct"], 1e-12
+        )
+        pca8_edges = {
+            k: v.reshape(ny, nx)
+            for k, v in edge_integrals(rec_pca8.reshape(-1, rec_pca8.shape[-1]), res.energy_axis).items()
+        }
+        per_edge_r_pca8: dict[str, float] = {}
+        bnd_nrmses_pca8: list[float] = []
+        for k in CHEM_EDGES:
+            gt = pristine_truth[k]
+            pr = pca8_edges[k]
+            gt_range = float(np.ptp(gt)) or 1.0
+            r = float(np.corrcoef(gt.ravel(), pr.ravel())[0, 1]) if np.std(pr) > 0 and np.std(gt) > 0 else 0.0
+            per_edge_r_pca8[k] = round(r, 6)
+            if np.any(boundary_mask):
+                b_range = float(np.ptp(gt[boundary_mask])) or gt_range
+                bnd_nrmses_pca8.append(float(np.sqrt(np.mean((pr[boundary_mask] - gt[boundary_mask]) ** 2)) / b_range))
+        out.update(
+            {
+                "cube_err_raw_pct": round(raw_m["cube_rel_l2_pct"], 4),
+                "cube_err_pca8_pct": round(pca8_m["cube_rel_l2_pct"], 4),
+                "pca8_err_reduction_pct": round(err_red, 4),
+                "map_nrmse_raw": round(raw_m["map_nrmse"], 6),
+                "map_nrmse_pca8": round(pca8_m["map_nrmse"], 6),
+                "per_edge_r_pca8": per_edge_r_pca8,
+                "chem_r_pca8": round(float(np.mean(list(per_edge_r_pca8.values()))), 6),
+                "boundary_k_edge_nrmse_pca8": round(float(np.mean(bnd_nrmses_pca8)) if bnd_nrmses_pca8 else 0.0, 6),
+            }
+        )
+
+    return out, rec_maps
 
 
 async def run_live_dtmicroscope(
@@ -260,7 +314,11 @@ async def run_live_dtmicroscope(
     agnostic_profile: ChemistryProfile,
     budget_frac: float,
     kv: float,
+    fov_nm: float,
+    current_pA: float,
+    dwell_us: float,
     safety_factor: float,
+    pca_rank: int,
     seed: int,
     out_dir: Path,
 ) -> dict[str, Any]:
@@ -342,7 +400,45 @@ async def run_live_dtmicroscope(
                 return float(info["remaining_effective_dose"])
 
             mode_reports: dict[str, Any] = {}
+            eff_current = float(cal.get("probe_current_pA", current_pA))
+            scan_n = int(cal["scan_n"])
+            pixel_disk_fwhm_a = (float(fov_nm) * 10.0 / max(scan_n, 1)) * float(np.sqrt(4.0 / np.pi))
+            full_gate = sei_physics.validate_acquisition_plan(
+                plan_name=f"{tag}:full_dwell_probe",
+                current_pA=eff_current,
+                dwell_us=dwell_us,
+                fov_nm=fov_nm,
+                scan_n=scan_n,
+                sampled_fraction=1.0,
+                dwell_fraction=1.0,
+                probe_fwhm_a=pixel_disk_fwhm_a,
+                kv=kv,
+                temp_k=temp_k,
+                safety_factor=safety_factor,
+            )
+            effective_dwell_cap = max(
+                1e-4,
+                min(float(interlock["dwell_cap"]), float(full_gate["recommended_max_dwell_fraction"]) - 1e-5),
+            )
+
             for mode in MODE_ORDER:
+                planned_dwell = 1.0 if mode == "uniform_grid_full_dwell" else effective_dwell_cap
+                planned_sampled = min(1.0, float(budget_frac) / max(planned_dwell, 1e-6))
+                gate = sei_physics.validate_acquisition_plan(
+                    plan_name=f"{tag}:{mode}",
+                    current_pA=eff_current,
+                    dwell_us=dwell_us,
+                    fov_nm=fov_nm,
+                    scan_n=scan_n,
+                    sampled_fraction=planned_sampled,
+                    dwell_fraction=planned_dwell,
+                    probe_fwhm_a=pixel_disk_fwhm_a,
+                    kv=kv,
+                    temp_k=temp_k,
+                    safety_factor=safety_factor,
+                )
+                baseline_override = not gate["approved"]
+
                 await dt.call_tool("reset_session", {"dose_budget": total_dose_units + 0.05})
                 call_counter["n"] = 0
 
@@ -353,18 +449,18 @@ async def run_live_dtmicroscope(
                     )
                 elif mode == "uniform_grid_dose_capped":
                     res = await run_uniform_grid_policy(
-                        nx, ny, total_dose_units, dwell_per_visit=interlock["dwell_cap"], acquire_fn=acquire_fn,
+                        nx, ny, total_dose_units, dwell_per_visit=effective_dwell_cap, acquire_fn=acquire_fn,
                         policy_name=mode, budget_check_fn=budget_check_fn,
                     )
                 elif mode == "pace_gp_ucb_profile":
                     res = await run_dose_capped_gp_ucb_policy(
-                        nx, ny, total_dose_units, dwell_cap=interlock["dwell_cap"], acquire_fn=acquire_fn,
+                        nx, ny, total_dose_units, dwell_cap=effective_dwell_cap, acquire_fn=acquire_fn,
                         feature_fn=profile.extract_features, policy_name=mode,
                         budget_check_fn=budget_check_fn, seed=seed,
                     )
                 elif mode == "pace_gp_ucb_agnostic":
                     res = await run_dose_capped_gp_ucb_policy(
-                        nx, ny, total_dose_units, dwell_cap=interlock["dwell_cap"], acquire_fn=acquire_fn,
+                        nx, ny, total_dose_units, dwell_cap=effective_dwell_cap, acquire_fn=acquire_fn,
                         feature_fn=agnostic_profile.extract_features, policy_name=mode,
                         budget_check_fn=budget_check_fn, seed=seed,
                     )
@@ -378,7 +474,9 @@ async def run_live_dtmicroscope(
                 recon_dt = coupled_twin._parse_mcp_result(
                     await dt.call_tool("evaluate_reconstruction", {"method": "linear"})
                 )
-                chem_scores, rec_maps = _score_chemistry_posthoc(res, truth_edges, boundary_mask, nx, ny)
+                chem_scores, rec_maps = _score_chemistry_posthoc(
+                    res, truth_edges, boundary_mask, nx, ny, pristine_cube=pristine, pca_rank=pca_rank
+                )
 
                 d_visit = res.max_dwell_used * nom_dose
                 d_over_dc = d_visit / max(dc_org, 1e-9)
@@ -391,6 +489,11 @@ async def run_live_dtmicroscope(
                     "label": MODE_LABELS[mode],
                     "feature_mode": res.feature_mode,
                     "feature_names": ",".join(res.feature_names),
+                    "pre_flight_gate_status": gate["status"],
+                    "pre_flight_approved": gate["approved"],
+                    "pre_flight_local_probe_dose_e_a2": gate["local_probe_dose_e_per_a2"],
+                    "pre_flight_reason": gate["reason"],
+                    "baseline_control_override": baseline_override,
                     "samples_used": int(budget_end["samples_used"]),
                     "total_pixels": total_pixels,
                     "effective_dose_units": round(eff_used, 4),
@@ -404,18 +507,26 @@ async def run_live_dtmicroscope(
                     "dt_map_nrmse": round(float(recon_dt["map_nrmse"]), 6),
                     "dt_dose_reduction_factor": round(float(recon_dt["dose_reduction_factor"]), 2),
                     "mean_k_edge_r": chem_scores["mean_k_edge_r"],
+                    "chem_r_pca8": chem_scores.get("chem_r_pca8", chem_scores["mean_k_edge_r"]),
                     "C_K_r": chem_scores["per_edge_r"]["C_K"],
                     "O_K_r": chem_scores["per_edge_r"]["O_K"],
                     "F_K_r": chem_scores["per_edge_r"]["F_K"],
                     "boundary_k_edge_nrmse": chem_scores["boundary_k_edge_nrmse"],
+                    "boundary_k_edge_nrmse_pca8": chem_scores.get("boundary_k_edge_nrmse_pca8", chem_scores["boundary_k_edge_nrmse"]),
+                    "cube_err_raw_pct": chem_scores.get("cube_err_raw_pct", 0.0),
+                    "cube_err_pca8_pct": chem_scores.get("cube_err_pca8_pct", 0.0),
+                    "pca8_err_reduction_pct": chem_scores.get("pca8_err_reduction_pct", 0.0),
+                    "map_nrmse_pca8": chem_scores.get("map_nrmse_pca8", 0.0),
+                    "mean_step_px": chem_scores["mean_step_px"],
                     "elapsed_s": res.elapsed_s,
                 }
                 rows.append(rec_entry)
-                mode_reports[mode] = {**rec_entry, "chem_details": chem_scores}
+                mode_reports[mode] = {**rec_entry, "pre_flight_gate": gate, "chem_details": chem_scores}
                 print(
-                    f"  [{tag} | {mode:25s}] pts={rec_entry['samples_used']:3d} "
+                    f"  [{tag} | {mode:25s}] gate={gate['status']:8s} pts={rec_entry['samples_used']:3d} "
                     f"dwell={rec_entry['dwell_used']:.3f} D/Dc={rec_entry['d_visit_over_dc_organic']:.2f} "
-                    f"dt_r={rec_entry['dt_map_pearson_r']:.3f} chem_r={rec_entry['mean_k_edge_r']:.3f} "
+                    f"cube_err={rec_entry['cube_err_raw_pct']:.1f}%->{rec_entry['cube_err_pca8_pct']:.1f}% "
+                    f"chem_r={rec_entry['mean_k_edge_r']:.3f}/{rec_entry['chem_r_pca8']:.3f} "
                     f"({res.elapsed_s:.1f}s)",
                     flush=True,
                 )
@@ -571,7 +682,11 @@ async def async_main(args: argparse.Namespace) -> int:
         agnostic_profile=agnostic_profile,
         budget_frac=args.budget_frac,
         kv=args.kv,
+        fov_nm=args.fov_nm,
+        current_pA=args.current_pA,
+        dwell_us=args.dwell_us,
         safety_factor=args.safety_factor,
+        pca_rank=args.pca_rank,
         seed=args.seed,
         out_dir=args.out_dir,
     )
@@ -589,6 +704,7 @@ async def async_main(args: argparse.Namespace) -> int:
             "profile": profile.name,
             "agnostic_profile": agnostic_profile.name,
             "safety_factor": args.safety_factor,
+            "pca_rank": args.pca_rank,
             "kv": args.kv,
             "fov_nm": args.fov_nm,
             "current_pA": args.current_pA,
@@ -605,7 +721,37 @@ async def async_main(args: argparse.Namespace) -> int:
 
     fig_path = args.out_dir / "live_pace_sei_zeroshot_summary.png"
     _plot_summary(rows, dt_res["vis_id1422"], fig_path)
-    print(f"[done] Saved CSV={csv_path.name}, JSON={json_path.name}, PNG={fig_path.name} in {time.perf_counter() - t0:.1f}s")
+
+    def _sha256_file(p: Path) -> str:
+        h = hashlib.sha256()
+        with open(p, "rb") as fh:
+            for chunk in iter(lambda: fh.read(65536), b""):
+                h.update(chunk)
+        return h.hexdigest()
+
+    try:
+        git_commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=IDEA_ROOT, text=True).strip()
+        git_dirty = bool(subprocess.check_output(["git", "status", "--porcelain"], cwd=IDEA_ROOT, text=True).strip())
+    except Exception:
+        git_commit, git_dirty = "unknown", True
+
+    code_files = [
+        IDEA_ROOT / "src" / "beam_damage.py",
+        IDEA_ROOT / "src" / "sei_physics.py",
+        IDEA_ROOT / "src" / "pace_policy.py",
+        IDEA_ROOT / "src" / "chemistry_profiles.py",
+        IDEA_ROOT / "scripts" / "run_live_pace_sei.py",
+    ]
+    manifest = {
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "git_commit": git_commit,
+        "git_dirty": git_dirty,
+        "config": json_payload["config"],
+        "code_sha256": {str(p.relative_to(IDEA_ROOT)): _sha256_file(p) for p in code_files if p.exists()},
+        "artifact_sha256": {p.name: _sha256_file(p) for p in (csv_path, json_path, fig_path) if p.exists()},
+    }
+    (args.out_dir / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    print(f"[done] Saved CSV={csv_path.name}, JSON={json_path.name}, PNG={fig_path.name}, manifest.json in {time.perf_counter() - t0:.1f}s")
     return 0
 
 
@@ -615,6 +761,7 @@ def main() -> int:
     ap.add_argument("--budget-frac", type=float, default=0.10)
     ap.add_argument("--profile", type=str, default="li_cryo_sei")
     ap.add_argument("--safety-factor", type=float, default=0.5)
+    ap.add_argument("--pca-rank", type=int, default=8)
     ap.add_argument("--kv", type=float, default=200.0)
     ap.add_argument("--fov-nm", type=float, default=50.0)
     ap.add_argument("--current-pA", type=float, default=1.0)

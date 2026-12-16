@@ -155,6 +155,72 @@ def compute_dose_regimes(
     )
 
 
+def validate_acquisition_plan(
+    plan_name: str,
+    current_pA: float,
+    dwell_us: float,
+    fov_nm: float,
+    scan_n: int,
+    sampled_fraction: float = 1.0,
+    dwell_fraction: float = 1.0,
+    probe_fwhm_a: float = 2.0,
+    kv: float = 200.0,
+    temp_k: float = 100.0,
+    safety_factor: float = 0.5,
+    max_local_dose_e_per_a2: float | None = None,
+) -> dict[str, Any]:
+    """Pre-acquisition hard dose gate separating scan-averaged vs. local probe fluence."""
+    reg = compute_dose_regimes(
+        current_pA=current_pA,
+        dwell_us=dwell_us,
+        fov_nm=fov_nm,
+        scan_n=scan_n,
+        sampled_fraction=sampled_fraction,
+        dwell_fraction=dwell_fraction,
+        probe_fwhm_a=probe_fwhm_a,
+    )
+    dc_map = critical_dose_by_phase(kv=kv, temp_k=temp_k)
+    dc_org = float(dc_map["organic"])
+    limit = float(max_local_dose_e_per_a2) if max_local_dose_e_per_a2 is not None else float(safety_factor) * dc_org
+    approved = bool(reg.local_probe_dose_e_per_a2 <= limit)
+    status = "APPROVED" if approved else "REJECTED"
+    full_dwell_local = reg.local_probe_dose_e_per_a2 / max(float(dwell_fraction), 1e-12)
+    recommended_max_dwell_fraction = round(min(1.0, limit / max(full_dwell_local, 1e-12)), 6)
+    pixel_area_dose = reg.electrons_per_sampled_pixel / max(reg.pixel_step_a**2, 1e-12)
+
+    if approved:
+        reason = (
+            f"Local probe fluence {reg.local_probe_dose_e_per_a2:.2f} e-/A^2 <= safety limit "
+            f"{limit:.2f} e-/A^2 ({reg.local_probe_dose_e_per_a2 / dc_org:.2f}x organic Dc)."
+        )
+    else:
+        reason = (
+            f"Local probe fluence {reg.local_probe_dose_e_per_a2:.2f} e-/A^2 exceeds safety limit "
+            f"{limit:.2f} e-/A^2 ({reg.local_probe_dose_e_per_a2 / dc_org:.2f}x organic Dc), "
+            f"even though scan-averaged dose is {reg.scan_averaged_dose_e_per_a2:.2f} e-/A^2. "
+            f"Reduce dwell_fraction <= {recommended_max_dwell_fraction:.4f}."
+        )
+
+    return {
+        "plan_name": plan_name,
+        "status": status,
+        "approved": approved,
+        "reason": reason,
+        "scan_averaged_dose_e_per_a2": round(reg.scan_averaged_dose_e_per_a2, 4),
+        "local_probe_dose_e_per_a2": round(reg.local_probe_dose_e_per_a2, 4),
+        "pixel_area_dose_e_per_a2": round(float(pixel_area_dose), 4),
+        "limiting_phase": "organic",
+        "dc_organic_e_per_a2": round(dc_org, 4),
+        "safety_limit_e_per_a2": round(limit, 4),
+        "local_over_dc_organic": round(reg.local_probe_dose_e_per_a2 / max(dc_org, 1e-12), 4),
+        "recommended_max_dwell_fraction": recommended_max_dwell_fraction,
+        "calibration_caveat": (
+            "Model-based fluence bounds using nominal probe current, probe FWHM, and cryo holder "
+            "temperature; experimental validation requires calibrated beam-current and spot-size measurements."
+        ),
+    }
+
+
 def measure_k_edges(energy_ev: np.ndarray, spectrum: np.ndarray) -> dict[str, dict[str, float]]:
     """Quantify pre-edge power-law jump ratio, integrated edge net counts, peak E, and centroid E."""
     e = np.asarray(energy_ev, dtype=np.float64)

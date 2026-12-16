@@ -30,6 +30,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 import numpy as np
+from scipy.interpolate import RBFInterpolator
+from sklearn.utils.extmath import randomized_svd
 
 from sei_physics import critical_dose_by_phase
 
@@ -115,13 +117,90 @@ def edge_integrals(spectra: np.ndarray, energy: np.ndarray) -> dict[str, np.ndar
     return out
 
 
+def pca_denoise_spectra(spectra: np.ndarray, rank: int = 8) -> np.ndarray:
+    """Denoise a 2D spectral matrix ``(n_samples, n_ch)`` via truncated SVD / PCA."""
+    x = np.asarray(spectra, dtype=np.float64)
+    n_samples, n_ch = x.shape
+    if n_samples <= 1 or rank <= 0:
+        return np.clip(x, 0.0, None)
+    k = min(int(rank), n_samples - 1, n_ch)
+    if k <= 0:
+        return np.clip(x, 0.0, None)
+    mu = x.mean(axis=0)
+    xc = x - mu
+    if min(n_samples, n_ch) > 256 and k < min(n_samples, n_ch) // 4:
+        u, s, vt = randomized_svd(xc, n_components=k, n_oversamples=16, n_iter=7, random_state=0)
+    else:
+        u, s, vt = np.linalg.svd(xc, full_matrices=False)
+    rec = (u[:, :k] * s[:k]) @ vt[:k] + mu
+    return np.clip(rec, 0.0, None)
+
+
 def pca_denoise(cube: np.ndarray, rank: int) -> np.ndarray:
     ny, nx, nch = cube.shape
-    x = cube.reshape(-1, nch)
-    mu = x.mean(axis=0)
-    u, s, vt = np.linalg.svd(x - mu, full_matrices=False)
-    rec = (u[:, :rank] * s[:rank]) @ vt[:rank] + mu
-    return np.clip(rec, 0.0, None).reshape(ny, nx, nch)
+    return pca_denoise_spectra(cube.reshape(-1, nch), rank=rank).reshape(ny, nx, nch)
+
+
+def reconstruct_spectral_cube(
+    px: np.ndarray,
+    py: np.ndarray,
+    spectra: np.ndarray,
+    nx: int,
+    ny: int,
+    smoothing: float = 1e-3,
+    pca_rank: int | None = 8,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Reconstruct full ``(ny, nx, n_ch)`` spectral cube and optionally apply ``PCA(rank)`` denoising."""
+    px_i = np.asarray(px, dtype=np.int64)
+    py_i = np.asarray(py, dtype=np.int64)
+    spec = np.asarray(spectra, dtype=np.float64)
+    n_ch = spec.shape[1]
+
+    if len(px_i) == nx * ny:
+        rec_raw = np.zeros((ny, nx, n_ch), dtype=np.float64)
+        rec_raw[py_i, px_i, :] = spec
+        rec_raw = np.clip(rec_raw, 0.0, None)
+    else:
+        pts = np.column_stack([px_i / max(nx - 1, 1), py_i / max(ny - 1, 1)])
+        gx, gy = np.meshgrid(np.arange(nx, dtype=np.float64), np.arange(ny, dtype=np.float64))
+        grid = np.column_stack([gx.ravel() / max(nx - 1, 1), gy.ravel() / max(ny - 1, 1)])
+        rbf = RBFInterpolator(pts, spec, kernel="thin_plate_spline", smoothing=smoothing)
+        rec_raw = np.clip(rbf(grid).reshape(ny, nx, n_ch), 0.0, None)
+
+    rec_pca = pca_denoise(rec_raw, rank=int(pca_rank)) if pca_rank and int(pca_rank) > 0 else rec_raw.copy()
+    return rec_raw, rec_pca
+
+
+def spectral_cube_metrics(pristine_cube: np.ndarray, rec_cube: np.ndarray) -> dict[str, float]:
+    """Compute full spectral-cube relative L2 error (%) and integrated spatial map NRMSE / Pearson r."""
+    gt_cube = np.asarray(pristine_cube, dtype=np.float64)
+    pr_cube = np.asarray(rec_cube, dtype=np.float64)
+    cube_rel_l2_pct = 100.0 * float(np.linalg.norm(pr_cube - gt_cube) / max(float(np.linalg.norm(gt_cube)), 1e-12))
+
+    gt_m = gt_cube.sum(axis=-1)
+    pr_m = pr_cube.sum(axis=-1)
+    rng = float(np.ptp(gt_m)) or 1.0
+    map_nrmse = float(np.sqrt(np.mean((pr_m - gt_m) ** 2)) / rng)
+    map_r = float(np.corrcoef(gt_m.ravel(), pr_m.ravel())[0, 1]) if np.std(pr_m) > 0 and np.std(gt_m) > 0 else 0.0
+    return {
+        "cube_rel_l2_pct": cube_rel_l2_pct,
+        "map_nrmse": map_nrmse,
+        "map_r": map_r,
+    }
+
+
+def scan_step_metrics(xs: np.ndarray, ys: np.ndarray) -> dict[str, float]:
+    """Compute mean Euclidean step distance and total scan path length in pixels."""
+    xa = np.asarray(xs, dtype=np.float64)
+    ya = np.asarray(ys, dtype=np.float64)
+    if len(xa) < 2:
+        return {"mean_step_px": 0.0, "total_path_px": 0.0, "n_visits": int(len(xa))}
+    steps = np.hypot(np.diff(xa), np.diff(ya))
+    return {
+        "mean_step_px": float(np.mean(steps)),
+        "total_path_px": float(np.sum(steps)),
+        "n_visits": int(len(xa)),
+    }
 
 
 @dataclass

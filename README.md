@@ -65,3 +65,17 @@ python scripts/benchmark_active_eels.py --via-mcp --budgets 0.15 --strategies co
 - **Active-EELS Baseline (`benchmark_summary.csv`, Dec 7, 2026 — 24 runs, standalone & `--via-mcp` parity):**
   - `ID 1385` (`10%`, `10.00×` dose reduction): `coarse_plus_gradient` reaches `NRMSE = 0.0591`, Pearson `r = 0.9697` (`C_K r=0.967`, `O_K r=0.969`, `F_K r=0.964`); at `25%` (`4.00×`), `NRMSE = 0.0400`, `r = 0.9862`.
   - `ID 945` (`15%`, `6.68×` dose reduction): `uniform_grid` reaches `NRMSE = 0.0471`, `r = 0.9630`.
+
+---
+
+## 4. Authors
+
+| Author | Affiliation | Profiles / Handles | ORCID |
+| :--- | :--- | :--- | :--- |
+| **Prém Prabhakaran** | Hannam University | GitHub: [`whatnotalot`](https://github.com/whatnotalot) | [`0000-0003-4037-2207`](https://orcid.org/0000-0003-4037-2207) |
+| **Clement Scott** | Queen Mary University of London | [LinkedIn](https://www.linkedin.com/in/clement-scott/) | — |
+| **Mohamed Othman Ayari** | Qatar University | [LinkedIn](https://www.linkedin.com/in/mohamed-a-a3286b260/), GitHub: `othmanayari049-wq` | [`0009-0003-6565-630X`](https://orcid.org/0009-0003-6565-630X) |
+| **Dawit Hailu** | Helmholtz-Zentrum Hereon | [LinkedIn](https://www.linkedin.com/in/dawitstranger/), GitHub: `daveabiy` | [`0009-0008-6817-2219`](https://orcid.org/0009-0008-6817-2219) |
+| **Connor Vernachio** | University of Tennessee, Knoxville | [LinkedIn](https://www.linkedin.com/in/connor-vernachio-632495162/), Fork: `CV-Mick-Hack-26` | [`0009-0004-2142-7879`](https://orcid.org/0009-0004-2142-7879) |
+| **Jordi J. H. Weingard** | University of Manchester / University of Cambridge | GitHub: `Jordi-W` | [`0009-0006-9078-9915`](https://orcid.org/0009-0006-9078-9915) |
+
