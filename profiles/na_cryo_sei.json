@@ -1,0 +1,17 @@
+{
+  "name": "na_cryo_sei",
+  "description": "Example cryo-STEM Na-ion SEI profile (Na2CO3/Na2O/NaF + organic)",
+  "limiting_phase": "organic",
+  "cryo_protect": 3.0,
+  "phase_dc300_e_a2": {
+    "organic": 12.0,
+    "na2co3": 30.0,
+    "na2o": 150.0,
+    "naf": 350.0
+  },
+  "roi_energy_windows": {
+    "C_K": {"pre": [250.0, 278.0], "int": [284.0, 310.0], "phase": "organic"},
+    "O_K": {"pre": [495.0, 524.0], "int": [530.0, 560.0], "phase": "na2co3"},
+    "F_K": {"pre": [650.0, 678.0], "int": [685.0, 712.0], "phase": "naf"}
+  }
+}

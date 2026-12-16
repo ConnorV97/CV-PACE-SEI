@@ -1,0 +1,10 @@
+{
+  "name": "agnostic_unsupervised",
+  "description": "Chemistry-agnostic unsupervised spectral mode (PCA features, conservative soft-matter Dc cap)",
+  "limiting_phase": "soft_matter_default",
+  "cryo_protect": 3.0,
+  "phase_dc300_e_a2": {
+    "soft_matter_default": 12.0
+  },
+  "roi_energy_windows": null
+}
