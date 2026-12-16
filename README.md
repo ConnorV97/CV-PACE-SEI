@@ -38,7 +38,25 @@ mcp/dtmicroscope-mcp/.venv/bin/python src/coupled_twin.py
 ```
 See **[TEAM_SETUP.md](TEAM_SETUP.md)** and **[CLAUDE.md](CLAUDE.md)** for Claude Code / Claude Desktop / Antigravity / Cursor MCP setup commands.
 
-### Option B — Standalone Active-EELS Benchmark (Quick Offline Smoke Check)
+### Option B — Damage-Aware Scan Benchmark, Live Two-Layer Runner & MCP Parity Check
+```sh
+# 1. Verify live MCP stdio tools + 16-pt ID945 offline parity (<1e-6) & rounding guard
+mcp/dtmicroscope-mcp/.venv/bin/python mcp/dtmicroscope-mcp/test_server.py
+
+# 2. Live coupled TEM-view + DTMicroscope two-layer closed-loop run (10% budget, PCA8)
+mcp/dtmicroscope-mcp/.venv/bin/python scripts/run_live_pace_sei.py --budget-frac 0.10 --pca-rank 8
+# Add --offline if Node/TEM-view is unavailable; swap Layer-1 profile via --profile na_cryo_sei or agnostic_unsupervised
+
+# 3. Fast targeted scan-scheme check (~15s) or full 3,600-run frozen train/held-out sweep
+mcp/dtmicroscope-mcp/.venv/bin/python scripts/damage_aware_scan_benchmark.py \
+  --scenarios id964_starved id1385_heldout --budgets 0.10 --seeds 3 --hero-seeds 3 --workers 4 --out-dir results/quick_test
+
+mcp/dtmicroscope-mcp/.venv/bin/python scripts/damage_aware_scan_benchmark.py \
+  --scenarios id945_train id964_starved id1385_heldout id1422_heldout \
+  --budgets 0.01 0.02 0.05 0.10 0.20 0.40 --seeds 5 --hero-budget 0.10 --hero-seeds 50 --workers 4
+```
+
+### Option C — Standalone Active-EELS Baseline Smoke Check
 ```sh
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
@@ -56,12 +74,22 @@ python scripts/benchmark_active_eels.py --via-mcp --budgets 0.15 --strategies co
 
 ---
 
-## 3. Verified Coupled Dual-Twin & Benchmark Results
+## 3. Architecture, Modular Drop-Ins & Verified Results
 
+- **Two-Layer Chemistry-Agnostic Architecture (`profiles/` + `src/`):**
+  - **Layer 1 (`src/chemistry_profiles.py`, `profiles/*.json`):** Pluggable specimen radiolysis & ROI profiles (`li_cryo_sei.json`, `na_cryo_sei.json`, `agnostic_unsupervised.json`) with automatic unsupervised log-PCA fallback when configured edge windows fall outside the instrument range (e.g., `id936` C-K only).
+  - **Layer 2 (`src/pace_policy.py`):** Chemistry-agnostic active scanning (`run_uniform_grid_policy`, `run_dose_capped_gp_ucb_policy`) gated by a sub-critical per-visit dwell cap.
+  - **Damage Physics & Spectral Metrics (`src/beam_damage.py`, `src/sei_physics.py`):** Element-specific radiolysis (`C_K/N_K`, `O_K`, `F_K`) with dwell-integrated decay, spatial-temporal neighbor spillover, `PCA8` spectral-cube denoising (`randomized_svd`), full 2,048-ch spectral-cube L2 error, hardware mean scan step (`px`), and pre-acquisition hard dose gate (`validate_acquisition_plan`).
+- **Live-MCP Parity & Pre-Flight Dose Gate (`test_server.py`, `run_live_pace_sei.py`):**
+  - `ID 945` (`32×24×2048`) MCP vs. offline parity verified across 16 points (including asymmetric boundary coordinates): `full max_diff = 5.00e-07`, `thin(0.1) max_diff = 5.00e-07`, exact `argmax` coarse-intensity parity.
+  - `validate_acquisition_plan()` separates scan-averaged dose from local probe fluence: rejects `sparse_full_dwell_10pct` (`397.35 e⁻/Å²` > `14.05 e⁻/Å²` limit, `REJECTED`) and approves `pace_dose_capped_10pct` (`11.92 e⁻/Å²`, `APPROVED`).
+  - Live `TEM-view` (`96.3 K`, `200 kV`) + `DTMicroscope` `10%` zero-shot runs reject `uniform_grid_full_dwell` (`D/Dc = 1.42–2.04`, `REJECTED`) and approve all dose-capped modes (`D/Dc = 0.50`, `APPROVED`), improving `PCA8` cube error to `18.30%` (`train/id964`), `15.83%` (`held_out/id1385`), and `9.07%` (`held_out/id1422`, with `pace_gp_ucb_profile` & `pace_gp_ucb_agnostic` both at `9.39%` vs. `13.05%` full-dwell).
+- **3,600-Run Damage-Aware Frozen Benchmark (`damage_aware_scan_benchmark.py`, `50` seeds @ `10%`, `0` budget violations, SHA-256 `manifest.json`):**
+  - On zero-shot held-out cubes (`id1385`, `id1422` at `10%` budget, `100` runs/scheme), **`Variable-Dwell Event + PCA8`** achieves the lowest full-cube error (**`4.48%`**, `-82.5%` vs. raw `25.71%`) and highest K-edge correlation (**`0.944`**) with `1.94 px` mean scan step and sub-critical local dose (`15.3 e⁻/Å²`), ahead of `Low-Dwell Raster + PCA8` (`4.88%`, `chem_r 0.936`, `1.93 px`, `6.1 e⁻/Å²`), `Scout + Boundary Refine` (`8.04%`), `Poisson-Disk, Dose-Capped` (`11.81%`, `16.9 e⁻/Å²`), `GP-UCB Dose-Capped` (`13.62%`, `21.3 e⁻/Å²`), and un-capped full-dwell sparse patterns (`17.05–21.39%`, `41–59 e⁻/Å²`).
 - **Coupled Dual-Twin Validation (`src/coupled_twin.py`, Dec 16, 2026):**
   - Pre-edge `Var/Mean` gain calibration: `ID 945` `g = 1.995 ADU/e⁻`, `ID 1385` `g = 2.315 ADU/e⁻`, synthetic core–shell SEI `g = 2.024 ADU/e⁻` (`1.2%` vs. planted `2.000`).
   - Native `0.25 eV/ch` edge windowing eliminates `128-bin` downsampling bias (`ID 1385` `C_K` `+8.50 eV` peak shift; `F_K` jump ratio `12.906 → 0.267`) and preserves `ID 945` `O_K` centroid within `0.44 eV` down to `0.1×` dwell.
-  - Unmodified `TEM-view` (`200 kV`, `LN2`, `T = 96.3 K`) ingests the 920-atom Peled-mosaic [`assets/sei_mosaic.xyz`](assets/sei_mosaic.xyz) (`224×224` STEM + `2048`-ch EELS) while [`src/sei_physics.py`](src/sei_physics.py) supplies phase-resolved $D_{c,p}$ (`organic = 28.2`, `Li2CO3 = 82.3`, `Li2O = 423.2`, `LiF = 940.5 e⁻/Å²`) and separates scan-averaged fluence ($D_{\mathrm{avg}}$) from local $2\text{ \AA}$ probe fluence ($D_{\mathrm{local}}$).
+  - Unmodified `TEM-view` (`200 kV`, `LN2`, `T = 96.3 K`) ingests the 920-atom Peled-mosaic [`assets/sei_mosaic.xyz`](assets/sei_mosaic.xyz) (`224×224` STEM + `2048`-ch EELS).
 - **Active-EELS Baseline (`benchmark_summary.csv`, Dec 7, 2026 — 24 runs, standalone & `--via-mcp` parity):**
   - `ID 1385` (`10%`, `10.00×` dose reduction): `coarse_plus_gradient` reaches `NRMSE = 0.0591`, Pearson `r = 0.9697` (`C_K r=0.967`, `O_K r=0.969`, `F_K r=0.964`); at `25%` (`4.00×`), `NRMSE = 0.0400`, `r = 0.9862`.
   - `ID 945` (`15%`, `6.68×` dose reduction): `uniform_grid` reaches `NRMSE = 0.0471`, `r = 0.9630`.

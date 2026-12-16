@@ -25,19 +25,27 @@ If the user asks you to set up the repo, install dependencies, download datasets
    # POSIX: mcp/dtmicroscope-mcp/.venv/bin/python   |   Windows: mcp\dtmicroscope-mcp\.venv\Scripts\python.exe
    mcp/dtmicroscope-mcp/.venv/bin/python mcp/dtmicroscope-mcp/test_server.py
    mcp/dtmicroscope-mcp/.venv/bin/python src/coupled_twin.py
+   mcp/dtmicroscope-mcp/.venv/bin/python scripts/run_live_pace_sei.py --budget-frac 0.10 --pca-rank 8
+   mcp/dtmicroscope-mcp/.venv/bin/python scripts/damage_aware_scan_benchmark.py --scenarios id964_starved id1385_heldout --budgets 0.10 --seeds 3 --hero-seeds 3 --workers 4 --out-dir results/quick_test
    ```
-   Confirm `data/train/` contains `id936`, `id945`, `id964` and `data/held_out/` contains `id1385`, `id1422` (alongside `data/material_catalog.csv` and `data/cryo_sei_5session_trajectories.csv`), and report `results/coupled_twin_validation.json` metrics.
+   Confirm `data/train/` contains `id936`, `id945`, `id964` and `data/held_out/` contains `id1385`, `id1422` (alongside `data/material_catalog.csv` and `data/cryo_sei_5session_trajectories.csv`), and report `results/coupled_twin_validation.json`, `results/live_pace_sei/manifest.json`, and `results/damage_aware_benchmark/manifest.json` metrics.
 
 ---
 
 ## 2. Repository Map
 
-- `mcp/dtmicroscope-mcp/server.py` — MIT-licensed FastMCP `stdio` server with pre-edge `Var/Mean` gain calibration, binomial/Poisson `dwell_fraction` thinning, and native `0.25 eV/ch` `energy_window` readouts.
-- `src/sei_physics.py` — Multi-phase Peled-mosaic SEI critical doses (`organic`, `Li2CO3`, `Li2O`, `LiF`), scan-averaged vs. local probe fluence calculator, K-edge ELNES scorer, synthetic SEI cube generator, and `assets/sei_mosaic.xyz` generator.
+- `mcp/dtmicroscope-mcp/server.py` & `test_server.py` — MIT-licensed FastMCP `stdio` server (pre-edge `Var/Mean` gain calibration, binomial/Poisson `dwell_fraction` thinning, native `0.25 eV/ch` `energy_window` readouts) + 16-point `ID945` offline parity & rounding-drift regression test.
+- `profiles/*.json` & `src/chemistry_profiles.py` — Layer-1 pluggable chemistry/dose profiles (`li_cryo_sei.json`, `na_cryo_sei.json`, `agnostic_unsupervised.json`) with automatic unsupervised log-PCA fallback.
+- `src/pace_policy.py` — Layer-2 chemistry-agnostic active scanning policies (`run_uniform_grid_policy`, `run_dose_capped_gp_ucb_policy`).
+- `src/sei_physics.py` — Multi-phase Peled-mosaic SEI critical doses (`organic`, `Li2CO3`, `Li2O`, `LiF`), scan-averaged vs. local probe fluence calculator, pre-acquisition hard dose gate (`validate_acquisition_plan`), K-edge ELNES scorer, synthetic SEI cube generator, and `assets/sei_mosaic.xyz` generator.
+- `src/beam_damage.py` — Element-specific radiolysis (`DamageSimulator`), spatial-temporal neighbor spillover, `PCA8` denoising (`pca_denoise_spectra` via `randomized_svd`), full-cube reconstruction (`reconstruct_spectral_cube`), spectral-cube L2/map metrics, and scan-step metrics (`scan_step_metrics`).
 - `src/coupled_twin.py` — Programmatic dual-twin orchestrator calling `dtmicroscope-mcp` and unmodified `temview-mcp` (`--offline` fallback supported).
 - `scripts/download_smoke_data.py` — Direct HTTPS downloader for `STEM-Bank-26` (2-cube smoke default; `--all-sessions` for all 5 cryo-SEI sessions).
-- `scripts/benchmark_active_eels.py` — Active-EELS reconstruction benchmark (`--synthetic`, real `.dm4`, `--via-mcp`).
+- `scripts/damage_aware_scan_benchmark.py` — 12-scheme damage-aware dose-sweep & 50-seed train/held-out frozen benchmark with `PCA8`, pre-flight gate verdicts, and SHA-256 `manifest.json`.
+- `scripts/run_live_pace_sei.py` — Live closed-loop `TEM-view` + `DTMicroscope` zero-shot runner with pre-flight dose gating, `PCA8` metrics, scan-step tracking, and `manifest.json`.
+- `scripts/compare_non_raster_scans.py` & `scripts/benchmark_active_eels.py` — Equal-dose non-raster comparison (v1) and active-EELS baseline benchmark (`--synthetic`, real `.dm4`, `--via-mcp`).
 - `scripts/setup_team.py` — Cross-platform teammate setup & MCP config emitter.
+- `CITATION.cff` — Project citation & verified author ORCID metadata.
 
 ---
 
