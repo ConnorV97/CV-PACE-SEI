@@ -1,6 +1,6 @@
-# `PACE-SEI`: Final 3-Way Synthesis (Cryo-STEM Battery SEI Active-EELS Dual Digital Twin)
+# `PACE-SEI`: Final 3-Way Synthesis (Physics-Guided Cryo-STEM Active-EELS)
 
-**Integrated, Audit-Grade Synthesis** unifying all three team engineering pillars across the **6-author `PACE-SEI` team** (`2026-12-17`) without mutating upstream baselines.
+**Integrated, Audit-Grade Synthesis** unifying all three team engineering pillars across the **6-author `PACE-SEI` team** (`2026-12-18`) — clean pure-Python active cryo-EELS acquisition, radiolysis-safe dose gating, and unbiased `PCA8` reconstruction.
 
 ---
 
@@ -8,7 +8,7 @@
 
 | Pillar | Lead Contributor & Source Commit | Core Capabilities Integrated | Key Files |
 | :--- | :--- | :--- | :--- |
-| **1. Dual-Twin MCP & Chemistry-Agnostic Core** | **Prém Prabhakaran** (`whatnotalot/PACE-SEI@3e03384`, formerly `Mick-Hack-26`, + working signed-`PCA8` & read-noise) | Coupled `DTMicroscope` + unmodified `TEM-view` (`24edba1`) over `stdio` MCP (`5e-7` parity), two-layer chemistry-agnostic JSON profiles (`Li`, `Na`, `unsupervised_pca`), element-specific radiolysis (`C_K/N_K`, `O_K`, `F_K`), `validate_acquisition_plan()` local vs. scan-averaged fluence gate, 3,600-run damage-aware benchmark | `src/sei_physics.py`, `src/beam_damage.py`, `src/chemistry_profiles.py`, `src/pace_policy.py`, `src/coupled_twin.py`, `profiles/*.json`, `mcp/dtmicroscope-mcp/`, `scripts/run_live_pace_sei.py`, `scripts/damage_aware_scan_benchmark.py` |
+| **1. Radiolysis Physics & Chemistry-Agnostic Core** | **Prém Prabhakaran** (`whatnotalot/PACE-SEI@3e03384`, + signed-`PCA8` & read-noise fixes) | Two-layer chemistry-agnostic JSON profiles (`Li`, `Na`, `unsupervised_pca`), element-specific cryo radiolysis (`C_K/N_K`, `O_K`, `F_K`), `validate_acquisition_plan()` local vs. scan-averaged fluence gate, stateless `pilot_snr_selector.py`, 3,600-run damage-aware benchmark | `src/sei_physics.py`, `src/beam_damage.py`, `src/chemistry_profiles.py`, `src/pace_policy.py`, `src/pilot_snr_selector.py`, `profiles/*.json`, `scripts/damage_aware_scan_benchmark.py` |
 | **2. `EDMORE` Cross-Twin Workbench & Binomial-Split Adaptive Suite** | **Connor Vernachio** (`ConnorV97/CV-Mick-Hack-26@1ac580c`) | Native `EDMORE` (`tem_twin` + `sem_twin`) workbench plugins (`95_external_scans.py`, `96_coupled_scan.py`) & `SKILL.md` hardware-twin quirks, pure-Python `dm4_reader.py`, binomial half-split `Replay` (`POOL=0.5`), full-spectrum PCA-gradient steering (`steer.py`, `multipass.py`), 20-seed paired CI statistics | `plugins/edmore/*`, `src/dm4_reader.py`, `src/scan_coupling.py`, `src/adaptive_dose/*` |
 | **3. Cumulative Spillover Guard & Regime-Boundary Audits** | **Mohamed Othman Ayari (`Moha`)** (`othmanayari049-wq/Mick-Hack-26@3dc29d8` & `6aa0d48`) + synthesized `CumulativeDoseGuard` | Production-safe `CumulativeDoseGuard` (`FFT` vs. explicit kernel parity `8.88e-15 e⁻/Å²`, reserve-invariant bisection), signed-input `PCA8` fix, $k\sigma^2$ multi-pass read-noise characterization, crossed `964` vs. `1385` regime-reversal & localized-phase counterexamples | `src/cumulative_dose_guard.py`, `src/adaptive_dose/moha_*.py`, `scripts/moha_audits/*`, `docs/moha_audit/*` |
 
@@ -17,21 +17,21 @@
 ## 2. Quickstart & Verification
 
 ```sh
-# 1. Run end-to-end 3-way synthesis verification (<5s; exercises all 3 pillars on real STEM-Bank-26 .dm4 cubes)
+# 1. Install dependencies
+pip install -r requirements.txt
+
+# 2. Download STEM-Bank-26 cryo-SEI .dm4 sessions
+python scripts/download_smoke_data.py
+
+# 3. Run end-to-end 3-way synthesis verification (<5s; exercises all 3 pillars)
 python scripts/verify_3way_synthesis.py
-
-# 2. Rebuild cryptographic SHA-256 provenance manifest
-python scripts/build_provenance_manifest.py
-
-# 3. Live coupled TEM-view + DTMicroscope two-layer closed-loop run (10% budget, PCA8)
-python scripts/run_live_pace_sei.py --budget-frac 0.10 --pca-rank 8
 
 # 4. Run full unified vs. Moha v2 crossed benchmark + generate docs figures
 python scripts/run_unified_benchmark_and_compare.py
 python scripts/plot_unified_benchmark_figures.py
 ```
 
-See **[TEAM_SETUP.md](TEAM_SETUP.md)** and **[CLAUDE.md](CLAUDE.md)** for full environment & MCP setup, **[plugins/edmore/SKILL.md](plugins/edmore/SKILL.md)** for `EDMORE` workbench deployment, and **[docs/audit/AUDIT_TRAIL.md](docs/audit/AUDIT_TRAIL.md)** for the complete paper-grade provenance and claim-boundary dossier.
+See **[plugins/edmore/SKILL.md](plugins/edmore/SKILL.md)** for `EDMORE` workbench deployment and **[docs/audit/AUDIT_TRAIL.md](docs/audit/AUDIT_TRAIL.md)** for the complete paper-grade provenance and claim-boundary dossier.
 
 ---
 

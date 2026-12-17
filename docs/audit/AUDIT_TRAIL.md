@@ -125,3 +125,9 @@ Recorded in `results/synthesis_verification/verification_report.json` (`elapsed 
 - [fig2_unified_4cube_budget_sweep.png](../figures/fig2_unified_4cube_budget_sweep.png)
 - [fig3_read_noise_physics_and_clipping_fix.png](../figures/fig3_read_noise_physics_and_clipping_fix.png)
 - [fig4_dose_guard_and_chemical_fidelity.png](../figures/fig4_dose_guard_and_chemical_fidelity.png)
+
+---
+
+## 7. Twin-Twin Cleanup (`2026-12-18 KST`)
+
+Removed the earlier `DTMicroscope` + `TEM-view` MCP twin-twin scaffolding (`mcp/dtmicroscope-mcp/`, `src/coupled_twin.py`, `scripts/run_live_pace_sei.py`, `scripts/setup_team.py`, `docs/DUAL_TWIN_INTEGRATION_NOTE.pdf`, `assets/sei_mosaic.xyz`, `TEAM_SETUP.md`, `CLAUDE.md`) and dropped `fastmcp` from `requirements.txt` so `whatnotalot/PACE-SEI` serves solely as the clean, standalone 3-way `PACE-SEI` package.
