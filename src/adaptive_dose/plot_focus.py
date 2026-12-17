@@ -11,7 +11,10 @@ from matplotlib.ticker import FuncFormatter, NullFormatter
 
 ROOT = Path(__file__).resolve().parents[2]
 SPECTRUM = "spectrum" in sys.argv[1:]              # python plot_focus.py [spectrum]
-OUT = [f for f in sorted((ROOT / "results").glob("focus_*")) if f.name.endswith("_spectrum") == SPECTRUM][-1]
+_found = [f for f in sorted((ROOT / "results").glob("focus_*")) if f.name.endswith("_spectrum") == SPECTRUM]
+if not _found:
+    raise SystemExit("no results/focus_* folder; run focus_sweep.py first")
+OUT = _found[-1]
 STEERING = "full-spectrum steering" if SPECTRUM else "carbon steering"
 CUBES = {"replay": ["936", "945", "964", "1385", "1422"], "damage": ["945", "964", "964-starved", "1385", "1422"]}
 ARMS = [("raster_lowdwell", "Raster", "#257de0", "o"), ("scout_refine", "Scout", "#f47230", "s"),

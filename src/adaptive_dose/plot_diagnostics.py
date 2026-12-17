@@ -17,7 +17,10 @@ ARMS = [("raster_lowdwell", "Raster"), ("scout_refine", "Scout"), ("multipass_ha
 BLUE, ORANGE, INK, MUTED, GRID = "#257de0", "#f47230", "#191919", "#666666", "#e6e6e6"
 BUDGET = 0.5
 
-out = Path(sys.argv[1]) if len(sys.argv) > 1 else sorted((ROOT / "results").glob("adaptive_dose_*"))[-1]
+found = sorted((ROOT / "results").glob("adaptive_dose_*"))
+if len(sys.argv) < 2 and not found:
+    raise SystemExit("no results/adaptive_dose_* folder; run run_compare.py first")
+out = Path(sys.argv[1]) if len(sys.argv) > 1 else found[-1]
 d = json.loads((out / "diagnostics.json").read_text())
 rows = {(r["cube"], r["arm"]): r for r in d["rows"] if r["budget"] == BUDGET and r["cap_dc"] == 0.5}
 cubes = list(dict.fromkeys(c for c, _ in rows))
