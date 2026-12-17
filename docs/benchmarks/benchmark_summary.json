@@ -1,0 +1,49 @@
+{
+  "generated_at_utc": "2026-12-17T16:30:06.501623+00:00",
+  "elapsed_seconds": 379.57,
+  "scope_note": "Simulation/replay only; 0.5*Dc limits are model-only engineering margins, not hardware-calibrated bounds.",
+  "experiment_a_crossed_vs_moha_v2": {
+    "n_cells": 8,
+    "n_trials": 24,
+    "live_parity_spot_checks": 4,
+    "max_arm_parity_diff_pp": 1.3500311979441904e-13,
+    "moha_v2_raster_mean_pct": 21.3953,
+    "moha_v2_4arm_mean_pct": 20.8115,
+    "moha_v2_5arm_mean_pct": 26.1306,
+    "moha_v2_config_mean_pct": 23.2495,
+    "unified_mean_pct": 16.2837,
+    "oracle_mean_pct": 16.2822,
+    "unified_mean_regret_pp": 0.0015,
+    "unified_max_regret_pp": 0.0178,
+    "moha_cfg_mean_regret_pp": 6.9673,
+    "moha_cfg_max_regret_pp": 43.2259,
+    "moha_5arm_mean_regret_pp": 9.8484,
+    "moha_5arm_max_regret_pp": 45.5245,
+    "unified_oracle_match_trials": 24
+  },
+  "experiment_b_four_cube_sweep": {
+    "n_conditions": 24,
+    "n_trials_total": 72,
+    "experiment_b_seed": 30,
+    "all_upper_ok": true,
+    "max_upper_e_a2": 13.9205,
+    "max_deposited_e_a2": 13.9202,
+    "limit_e_a2": 14.0493,
+    "unified_mean_pct": 9.0158,
+    "raster_mean_pct": 10.2753,
+    "poisson_mean_pct": 19.4932,
+    "oracle_mean_pct": 8.5968,
+    "unified_mean_regret_pp": 0.419,
+    "unified_max_regret_pp": 4.6396,
+    "raster_mean_regret_pp": 1.6785
+  },
+  "experiment_c_clipping_ablation": {
+    "n_rows": 12,
+    "id1385_3e_signed_err_pct": 52.4909,
+    "id1385_3e_preclip_err_pct": 186.7458,
+    "id1385_3e_reduction_pp": 134.2548,
+    "id1385_3e_signed_bias_pct": 29.2458,
+    "id1385_3e_preclip_bias_pct": 358.4772,
+    "id1385_5e_reduction_pp": 235.5403
+  }
+}

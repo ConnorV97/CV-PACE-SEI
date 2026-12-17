@@ -150,24 +150,29 @@ def reconstruct_spectral_cube(
     smoothing: float = 1e-3,
     pca_rank: int | None = 8,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Reconstruct full ``(ny, nx, n_ch)`` spectral cube and optionally apply ``PCA(rank)`` denoising."""
+    """Reconstruct full ``(ny, nx, n_ch)`` spectral cube and optionally apply ``PCA(rank)`` denoising.
+
+    Signed (unclipped) observations are retained during PCA fitting and clipped to ``>= 0``
+    only *after* reconstruction so zero-mean detector read noise does not rectify into a
+    positive PCA bias at ultra-low dose.
+    """
     px_i = np.asarray(px, dtype=np.int64)
     py_i = np.asarray(py, dtype=np.int64)
     spec = np.asarray(spectra, dtype=np.float64)
     n_ch = spec.shape[1]
 
     if len(px_i) == nx * ny:
-        rec_raw = np.zeros((ny, nx, n_ch), dtype=np.float64)
-        rec_raw[py_i, px_i, :] = spec
-        rec_raw = np.clip(rec_raw, 0.0, None)
+        rec_signed = np.zeros((ny, nx, n_ch), dtype=np.float64)
+        rec_signed[py_i, px_i, :] = spec
     else:
         pts = np.column_stack([px_i / max(nx - 1, 1), py_i / max(ny - 1, 1)])
         gx, gy = np.meshgrid(np.arange(nx, dtype=np.float64), np.arange(ny, dtype=np.float64))
         grid = np.column_stack([gx.ravel() / max(nx - 1, 1), gy.ravel() / max(ny - 1, 1)])
         rbf = RBFInterpolator(pts, spec, kernel="thin_plate_spline", smoothing=smoothing)
-        rec_raw = np.clip(rbf(grid).reshape(ny, nx, n_ch), 0.0, None)
+        rec_signed = rbf(grid).reshape(ny, nx, n_ch)
 
-    rec_pca = pca_denoise(rec_raw, rank=int(pca_rank)) if pca_rank and int(pca_rank) > 0 else rec_raw.copy()
+    rec_raw = np.clip(rec_signed, 0.0, None)
+    rec_pca = pca_denoise(rec_signed, rank=int(pca_rank)) if pca_rank and int(pca_rank) > 0 else rec_raw.copy()
     return rec_raw, rec_pca
 
 
@@ -213,6 +218,7 @@ class DamageParams:
     overhead: float = 0.02  # per-visit settle/blanking time (full-dwell units)
     count_scale: float = 1.0  # 1.0 = recorded counts; <1 = dose-starved regime
     gain: float = 1.9666  # ADU / e-
+    read_noise_e: float = 0.0  # per-channel RMS detector read noise in electrons (0 = Poisson only)
     kv: float = 200.0
     temp_k: float = 100.0
     dc: dict[str, float] = field(default_factory=dict)
@@ -298,7 +304,9 @@ class DamageSimulator:
             surv = np.exp(-pre / dc) * during
             expected += surv[:, None] * net[flat_idx]
         lam = np.clip(expected, 0.0, None) * (dwell[:, None] * p.count_scale / p.gain)
-        counts = self.rng.poisson(lam)
+        counts = self.rng.poisson(lam).astype(np.float64)
+        if p.read_noise_e > 0.0:
+            counts += self.rng.normal(0.0, p.read_noise_e, size=counts.shape)
         spectra = counts * (p.gain / (dwell[:, None] * p.count_scale))
 
         self.hx.append(xs)

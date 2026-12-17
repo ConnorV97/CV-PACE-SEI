@@ -2,30 +2,31 @@ cff-version: 1.2.0
 title: "PACE-SEI: Physics-Aware Cryo-EELS for Solid Electrolyte Interphases via Coupled Digital Twins"
 message: "If you use this software or benchmark, please cite it using the metadata below."
 type: software
-repository-code: "https://github.com/whatnotalot/Mick-Hack-26"
+repository-code: "https://github.com/whatnotalot/PACE-SEI"
 license: MIT
 date-released: "2026-12-17"
 authors:
   - family-names: Prabhakaran
     given-names: Prém
-    affiliation: Hannam University
+    affiliation: "Department of Advanced Materials and Chemical Engineering, College of Life Science and Nano Technology, Hannam University"
     orcid: "https://orcid.org/0000-0003-4037-2207"
   - family-names: Scott
     given-names: Clement
-    affiliation: Queen Mary University of London
+    affiliation: "School of Engineering and Materials Science, Queen Mary University of London"
+    orcid: "https://orcid.org/0009-0005-3137-8123"
   - family-names: Ayari
     given-names: Mohamed Othman
-    affiliation: Qatar University
+    affiliation: "Department of Computer Engineering, Qatar University"
     orcid: "https://orcid.org/0009-0003-6565-630X"
   - family-names: Hailu
     given-names: Dawit
-    affiliation: Helmholtz-Zentrum Hereon
+    affiliation: "Material Science Imaging, Helmholtz-Zentrum Hereon; Department of Physics, Christian-Albrechts-Universität zu Kiel"
     orcid: "https://orcid.org/0009-0008-6817-2219"
   - family-names: Vernachio
     given-names: Connor
-    affiliation: University of Tennessee, Knoxville
+    affiliation: "Department of Materials Science and Engineering, Center for Advanced Materials and Manufacturing (CAMM), University of Tennessee, Knoxville"
     orcid: "https://orcid.org/0009-0004-2142-7879"
   - family-names: Weingard
     given-names: Jordi J. H.
-    affiliation: University of Manchester / University of Cambridge
+    affiliation: "Department of Materials, University of Manchester"
     orcid: "https://orcid.org/0009-0006-9078-9915"

@@ -419,7 +419,7 @@ def run_scheme(
         "C_K_r_pca8": round(sco_pca8["C_K_r"], 6),
         **{k: round(v, 6) for k, v in sco.items()},
     }
-    example = {"rec": rec, "score": sco, "dose_map": dose_map} if want_example else None
+    example = {"rec": rec, "score": sco, "rec_pca8": rec_edges_pca8, "score_pca8": sco_pca8, "dose_map": dose_map} if want_example else None
     return {"row": metrics, "example": example}
 
 
@@ -524,10 +524,12 @@ def plot_sweeps(rows, scenarios, params, out: Path) -> None:
     plt.close(fig)
 
 
-def plot_maps(examples: dict[str, Any], sc: Scenario, budget: float, out: Path) -> None:
+def plot_maps(examples: dict[str, Any], sc: Scenario, budget: float, out: Path, use_pca8: bool = False) -> None:
     keys = [k for k in SCHEMES if k in examples]
     if not keys:
         return
+    rec_key = "rec_pca8" if use_pca8 else "rec"
+    score_key = "score_pca8" if use_pca8 else "score"
     ncol = (len(keys) + 2) // 2  # truth/phases + half the schemes per block
     fig, axes = plt.subplots(4, ncol, figsize=(1.55 * ncol, 7.4))
     vmax = float(np.percentile(sc.truth["C_K"], 99.5))
@@ -540,10 +542,10 @@ def plot_maps(examples: dict[str, Any], sc: Scenario, budget: float, out: Path) 
     im = None
     for (row, j), k in zip(slots, keys):
         ex = examples[k]
-        axes[row, j].imshow(ex["rec"]["C_K"], cmap="viridis", vmin=0, vmax=vmax)
+        axes[row, j].imshow(ex[rec_key]["C_K"], cmap="viridis", vmin=0, vmax=vmax)
         import textwrap
         short = SCHEMES[k]["label"].replace(" (PACE-SEI, new)", "*").replace(" (new)", "*").replace(" (measured)", "")
-        axes[row, j].set_title("\n".join(textwrap.wrap(short, 20)) + f"\nC-K r={ex['score']['C_K_r']:.2f}", fontsize=6.3)
+        axes[row, j].set_title("\n".join(textwrap.wrap(short, 20)) + f"\nC-K r={ex[score_key]['C_K_r']:.2f}", fontsize=6.3)
         im = axes[row + 1, j].imshow(ex["dose_map"], cmap="magma", vmin=0, vmax=dmax)
         axes[row + 1, j].set_title(f"dose, max {ex['dose_map'].max():.0f} e⁻/Å²", fontsize=6.3)
     used = {(0, 0), (1, 0)} | {s for s, _ in zip(slots, keys)} | {(r + 1, j) for (r, j), _ in zip(slots, keys)}
@@ -555,7 +557,8 @@ def plot_maps(examples: dict[str, Any], sc: Scenario, budget: float, out: Path) 
                 axes[r, j].axis("off")
     if im is not None:
         fig.colorbar(im, ax=axes.ravel().tolist(), fraction=0.015, pad=0.01, label="deposited dose (e⁻/Å²)")
-    fig.suptitle(f"{sc.label}: reconstructions and deposited-dose maps at {budget:.0%} budget  (* = new in this work)", fontsize=10, fontweight="bold")
+    tag = "PCA8-denoised reconstructions" if use_pca8 else "reconstructions"
+    fig.suptitle(f"{sc.label}: {tag} and deposited-dose maps at {budget:.0%} budget  (* = new in this work)", fontsize=10, fontweight="bold")
     fig.savefig(out, dpi=220, bbox_inches="tight")
     plt.close(fig)
 
@@ -666,6 +669,7 @@ def main() -> int:
     ap.add_argument("--sigma-px", type=float, default=1.0)
     ap.add_argument("--beta", type=float, default=1.0)
     ap.add_argument("--tau", type=float, default=3.0)
+    ap.add_argument("--read-noise-e", type=float, default=0.0, help="per-channel RMS detector read noise in electrons (0 = Poisson only)")
     ap.add_argument("--starved-ck-electrons", type=float, default=400.0)
     ap.add_argument("--dose-cap-frac", type=float, default=0.5, help="cap local dose at this fraction of organic Dc")
     ap.add_argument("--smoothing", type=float, default=1e-3)
@@ -676,7 +680,7 @@ def main() -> int:
     args = ap.parse_args()
     args.out_dir.mkdir(parents=True, exist_ok=True)
 
-    base = DamageParams(full_dwell_dose=args.full_dwell_dose, eta=args.eta, sigma_px=args.sigma_px, beta=args.beta, tau=args.tau)
+    base = DamageParams(full_dwell_dose=args.full_dwell_dose, eta=args.eta, sigma_px=args.sigma_px, beta=args.beta, tau=args.tau, read_noise_e=args.read_noise_e)
     defs: dict[str, tuple[str, Path, float | None, str]] = {
         "id945_train": ("id945 train (1M LiTFSI)", DATA / "train" / "id945_cryo_1M_LiTFSI_damage_30nm_EELS_HL.dm4", None, "train"),
         "id964_rich": ("id964 count-rich (as recorded)", DATA / "train" / "id964_cryo_1M_LiTFSI_add_electrolyte_CKedge_EELS_HL.dm4", None, "train"),
@@ -702,7 +706,7 @@ def main() -> int:
     rows: list[dict[str, Any]] = []
     examples: dict[str, dict[str, Any]] = {}
     t0 = time.time()
-    print(f"[plan] running {len(tasks)} evaluations (workers={args.workers}, pca_rank={args.pca_rank})", flush=True)
+    print(f"[plan] running {len(tasks)} evaluations (workers={args.workers}, pca_rank={args.pca_rank}, read_noise_e={args.read_noise_e:g})", flush=True)
 
     if args.workers <= 1:
         sc_map = {sc.key: sc for sc in scenarios}
@@ -877,8 +881,10 @@ def main() -> int:
     plot_sweeps(rows, scenarios, base, sweep_png)
     vis_sc = scenarios[min(1, len(scenarios) - 1)]
     maps_png = args.out_dir / f"maps_{vis_sc.key}_{int(args.vis_budget * 100)}pct.png"
+    maps_pca8_png = args.out_dir / f"maps_{vis_sc.key}_{int(args.vis_budget * 100)}pct_pca8.png"
     if examples:
         plot_maps(examples, vis_sc, args.vis_budget, maps_png)
+        plot_maps(examples, vis_sc, args.vis_budget, maps_pca8_png, use_pca8=True)
     hero_png = args.out_dir / "hero_10pct_pca8_comparison.png"
     plot_hero_pca8(rows, scenarios, args.hero_budget, hero_png)
 
@@ -890,7 +896,7 @@ def main() -> int:
         IDEA_ROOT / "scripts" / "compare_non_raster_scans.py",
         IDEA_ROOT / "scripts" / "benchmark_active_eels.py",
     ]
-    artifact_files = [p for p in (runs_csv_path, summary_json_path, sweep_png, maps_png, hero_png) if p.exists()]
+    artifact_files = [p for p in (runs_csv_path, summary_json_path, sweep_png, maps_png, maps_pca8_png, hero_png) if p.exists()]
     manifest = {
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "git_commit": git_commit,
